@@ -1,4 +1,4 @@
-from langgraph.graph import StateGraph, END
+from langgraph.graph import StateGraph,START, END
 from typing import TypedDict, List, Dict, Any
 import json
 import asyncio
@@ -17,9 +17,9 @@ class GraphState(TypedDict):
     final_decision: Dict[str, Any]
 
 
-def sync_call_mcp(tool_name: str, payload: dict):
-    result_str = asyncio.run(call_mcp(tool_name, payload))
-    return json.loads(result_str)
+# def sync_call_mcp(tool_name: str, payload: dict):
+#     result_str = asyncio.run(call_mcp(tool_name, payload))
+#     return json.loads(result_str)
 
 
 async def safe_call(tool, payload):
@@ -46,6 +46,8 @@ async def risk_node(state: GraphState):
     
     return {"risk_metrics": risk_metrics}
 
+async def wait_node(state: GraphState):
+    return state
 
 async def eligibility_node(state: GraphState):
     user_id = state["user_id"]
@@ -69,69 +71,83 @@ async def product_node(state: GraphState):
     
     products = await safe_call("get_eligible_products", {"user_id": user_id})
     
-    return {"eligible_products": products}
+    return {"eligible_products": products['eligible_products']}
 
 async def decision_node(state: GraphState):
-    # Extract data from state
-    eligibility = state.get("eligibility", {})
-    risk = state.get("risk_metrics", {})
-    products_data = state.get("eligible_products", {})
-    scenario = state.get("scenario_analysis", {})
+    # Use .get() with empty fallbacks to prevent crashes
+    eligibility = state.get("eligibility") or {}
+    risk = state.get("risk_metrics") or {}
+    # If safe_call returns a string, we need to handle that
+    products_data = state.get("eligible_products") or []
     
-    # CRITICAL: Match the key "eligible_products" from your MCP tool
-    actual_list = products_data.get("eligible_products", [])
+    # Ensure catalog is a list we can iterate over
+    catalog = products_data if isinstance(products_data, list) else []
     
-    decision = {}
+    decision = {"status": "UNKNOWN", "recommended_products": [], "reason": ""}
     
-    # 1. ELIGIBILITY CHECK (Handling both string "0" and integer 0)
-    # We use str() as a safety net to ensure "0" or 0 both trigger rejection
+    # 1. REJECTED
     if str(eligibility.get("eligible")) == "0":
         decision["status"] = "REJECTED"
-        decision["reason"] = eligibility.get("reasons", ["Does not meet core lending criteria"])
-    
-    # 2. RISK CHECK
-    # Even if eligible, a high risk label triggers a 'CAUTION' status
+        decision["reason"] = eligibility.get("reasons", ["Score below threshold"])
+        decision["recommended_products"] = ["Credit Repair Program"]
+
+    # 2. CAUTION
     elif risk.get("latest_risk") == "high":
         decision["status"] = "CAUTION"
-        decision["reason"] = "High risk profile detected in recent history"
-        decision["scenario_impact"] = scenario
-    
-    # 3. PRODUCT AVAILABILITY CHECK
-    # If they are eligible and low risk, but the list is empty
-    elif len(actual_list) == 0:
-        decision["status"] = "ELIGIBLE_PENDING"
-        decision["reason"] = "Customer is qualified, but no specific loan products match their current profile"
-    
-    # 4. FULL APPROVAL
+        decision["reason"] = "High risk profile detected"
+        # Filter logic
+        found = [p.get("name") for p in catalog if "Secured" in p.get("name", "")]
+        decision["recommended_products"] = found if found else ["Secured Loan against FD"]
+
+    # 3. APPROVED
     else:
         decision["status"] = "APPROVED"
-        decision["recommended_products"] = actual_list[:2]
+        found = [p.get("name") for p in catalog if "Premium" in p.get("name", "")]
+        decision["recommended_products"] = found if found else ["Standard Personal Loan"]
     
     return {"final_decision": decision}
 
-llm = ChatOllama(model="llama3", temperature=0.1, top_p=0.25)
+llm = ChatOllama(model="phi3.5", temperature=0.1,
+                 top_p=0.25, OLLAMA_KEEP_ALIVE=-1)
 
 async def summary_node(state: GraphState):
     print("--- Generating LLM Summary ---")
     
-    decision = state["final_decision"]
-    risk = state["risk_metrics"]
-
-    PROMPT = f"""
-Decision Status: {decision['status']}
-User Quality: Risk is {risk['latest_risk']} and DTI is {risk['avg_dti']}.
-
-Instructions:
-- If Status is 'ELIGIBLE_PENDING': Tell the user they have a GREAT profile, but we don't have a specific product for their requested amount/type right now. Encourage them to check back.
-- If Status is 'REJECTED': Be professional and point out the low CIBIL or high DTI.
-"""
+    decision = state.get("final_decision", {})
+    risk = state.get("risk_metrics", {})
+    recommended = ", ".join(decision.get("recommended_products", []))
     
+    PROMPT = f"""
+    ROLE: Senior Credit Officer.
+    DECISION: {decision['status']}
+    METRICS: DTI {risk['avg_dti']}, Risk {risk['latest_risk']}.
+    PRODUCT: {recommended}
+
+    TASK: Write a 3-sentence maximum summary. 
+    1. Direct Status: (e.g., "Application Cautioned.")
+    2. Data Reason: (e.g., "DTI of {risk['avg_dti']} exceeds unsecured thresholds.")
+    3. Action: (e.g., "Proceeding with {recommended} as a secured alternative.")
+
+    STRICT RULES: 
+    - NO introductory filler (e.g., "Based on my review...")
+    - NO professional pleasantries.
+    - Bullet points only for findings.
+    """
+
     response = await llm.ainvoke([
-        SystemMessage(content="You are a helpful banking assistant."),
+        SystemMessage(content="You are a blunt, high-efficiency Credit Officer. Brevity is mandatory. Use maximum 60 words."),
         HumanMessage(content=PROMPT)
     ])
+
+    # Explicitly update the dictionary
+    updated_decision = {
+        "status": decision.get("status"),
+        "recommended_products": decision.get("recommended_products"),
+        "reason": decision.get("reason"),
+        "llm_explanation": response.content
+    }
     
-    return {"final_decision": {**decision, "llm_explanation": response.content}}
+    return {"final_decision": updated_decision}
 
 async def should_run_scenario(state: GraphState):
     risk = state["risk_metrics"]
@@ -146,23 +162,42 @@ async def should_run_scenario(state: GraphState):
 graph = StateGraph(GraphState)
 graph.add_node("profile", profile_node)
 graph.add_node("risk", risk_node)
+graph.add_node("wait", wait_node)
 graph.add_node("eligibility", eligibility_node)
 graph.add_node("scenario", scenario_node)
 graph.add_node("product", product_node)
 graph.add_node("decision", decision_node)
 graph.add_node("summary", summary_node)
 
-# Deciding the flow of the graph
+# # Deciding the flow of the graph
+# graph.set_entry_point("profile")
+# graph.add_edge("profile", "risk")
+# graph.add_edge("risk", "eligibility")
+# graph.add_conditional_edges(
+#     "eligibility",
+#     should_run_scenario,
+#     {
+#         "scenario": "scenario",
+#         "product": "product"
+#     })
+# graph.add_edge("scenario", "product")
+# graph.add_edge("product", "decision")
+# graph.add_edge("decision", "summary")
+# graph.add_edge("summary", END)
+
 graph.set_entry_point("profile")
-graph.add_edge("profile", "risk")
-graph.add_edge("risk", "eligibility")
-graph.add_conditional_edges(
-    "eligibility",
+graph.add_edge(START, "profile")
+graph.add_edge(START, "risk")
+graph.add_edge(START, "eligibility")
+graph.add_edge("risk", "wait")
+graph.add_edge("eligibility", "wait")
+graph.add_conditional_edges("wait",
     should_run_scenario,
     {
         "scenario": "scenario",
         "product": "product"
-    })
+    }
+)
 graph.add_edge("scenario", "product")
 graph.add_edge("product", "decision")
 graph.add_edge("decision", "summary")
@@ -171,5 +206,5 @@ graph.add_edge("summary", END)
 app = graph.compile()
 
 if __name__ == "__main__":
-    print("Agent Logic Loaded. Use api.py to execute assessments.")
+    print("Logic running to complete")
     

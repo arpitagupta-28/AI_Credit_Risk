@@ -1,33 +1,31 @@
-FROM python:3.13-slim
+# Use an official Python runtime as a parent image
+FROM python:3.11-slim
 
-# 1. Install curl and dependencies for Ollama
+# Install system dependencies and curl for Ollama
 RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# 2. Install Ollama binary
-RUN curl -L https://ollama.com/download/ollama-linux-amd64 -o /usr/bin/ollama && chmod +x /usr/bin/ollama
+# Install Ollama
+RUN curl -L https://ollama.com/download/ollama-linux-amd64 -o /usr/bin/ollama && \
+    chmod +x /usr/bin/ollama
 
-# 3. Set environment variable for Ollama to store models in a specific directory
-ENV OLLAMA_MODELS=/root/.ollama/models
-
-# 4. Pull the model during BUILD so it is part of the image
-# We start the server, pull the model, then kill the server
-RUN ollama serve & sleep 5 && ollama pull llama3
-
+# Set working directory
 WORKDIR /app
 
-# 5. Install Python dependencies
+# Copy requirements first for better caching
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 6. Copy project files
+# Copy the rest of the application code
 COPY . .
 
-# 7. Expose ports
-EXPOSE 8000
-EXPOSE 7860
+# Copy and set permissions for the startup script
+COPY start.sh .
+RUN chmod +x start.sh
 
-# 8. Optimized startup script
-# We need to start Ollama in the background again at runtime
-CMD ["sh", "-c", "ollama serve & sleep 5 && python api.py & streamlit run app_ui.py --server.port 7860 --server.address 0.0.0.0"]
+# Expose the ports for FastAPI (8000) and Ollama (11434)
+EXPOSE 8000 11434
+
+# Use the startup script to launch everything
+ENTRYPOINT ["./start.sh"]
