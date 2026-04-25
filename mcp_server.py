@@ -135,7 +135,7 @@ def get_loan_products():
         "npa_flag": 0,
         "suit_filed_flag": 0,
         "risk_label": ["medium", "low"],
-        "description": "Basic personal loan with standard terms"
+        "description": "Standard unsecured personal loan for customers with steady income."
     },
     {
         "name": "Standard Personal Loan",
@@ -146,7 +146,7 @@ def get_loan_products():
         "npa_flag": 0,
         "suit_filed_flag": 0,
         "risk_label": ["medium", "low"],
-        "description": "Standard personal loan with moderate terms"
+        "description": "Competitive unsecured loan for moderate-income earners."
     },
     {
         "name": "Premium Personal Loan",
@@ -157,7 +157,7 @@ def get_loan_products():
         "npa_flag": 0,
         "suit_filed_flag": 0,
         "risk_label": ["low"],
-        "description": "Premium personal loan with best terms for low-risk customers"
+        "description": "Exclusive low-interest loan for high-credit-score customers."
     }, 
     {
         "name": "Gold Personal Loan",
@@ -168,7 +168,40 @@ def get_loan_products():
         "suit_filed_flag": 0,
         "min_cibil": 750,
         "risk_label": ["low"],
-        "description": "Gold personal loan with exclusive terms for premium customers"
+        "description": "Best-in-class rates for premium banking customers."
+    },
+    {
+        "name": "Secured Loan against FD",
+        "interest": 8.5,  # Usually repo rate + spread
+        "min_income": 0,
+        "max_dti": 0.8,  
+        "min_cibil": 600,     
+        "npa_flag": 0,
+        "suit_filed_flag": 0,
+        "risk_label": ["high", "medium", "low"],
+        "description": "Instant approval against your Fixed Deposit. High approval rate regardless of credit score."
+    },
+    {
+        "name": "Micro-loan for Credit Building",
+        "interest": 18.0, 
+        "min_income": 15000,
+        "max_dti": 0.8,
+        "min_cibil": 600,
+        "npa_flag": 0,
+        "suit_filed_flag": 0,
+        "risk_label": ["high", "medium"],
+        "description": "Small-ticket loan designed to help improve credit utilization and payment history."
+    },
+    {
+        "name": "Credit Repair Program",
+        "interest": 0.0,    
+        "min_income": 0,
+        "max_dti": 2.0,
+        "min_cibil": 300,
+        "npa_flag": 1,    
+        "suit_filed_flag": 1,
+        "risk_label": ["high"],
+        "description": "Professional guidance to settle outstanding debts and remove negative remarks from CIBIL."
     }
 ]
     return LOAN_PRODUCTS

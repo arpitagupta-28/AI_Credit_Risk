@@ -1,4 +1,4 @@
-# AI Credit Risk Assessment System
+## AI Credit Risk Assessment System
 
 An intelligent credit risk assessment platform that uses LangGraph agents and Model Context Protocol (MCP) to provide comprehensive credit risk analysis and lending decisions.
 
