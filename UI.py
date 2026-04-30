@@ -1,5 +1,8 @@
 import streamlit as st
 import requests
+import asyncio
+from evaluation import run_metrics
+from agent import create_app, graph
 
 st.set_page_config(page_title="Credit Risk Dashboard", layout="centered")
 
@@ -51,3 +54,15 @@ if st.button("Get Credit Risk Assessment"):
                 st.error("Error: Could not connect to the Risk API.")
         except Exception as e:
             st.error(f"Connection failed: {e}")
+        
+@st.cache_resource
+def get_app():
+    return asyncio.run(create_app(graph))
+
+app = get_app()
+    
+if st.sidebar.button("Check result accuracy"):
+    with st.spinner("Analyzing historical faithfulness..."):
+        # You would import and call your eval logic here
+        stats = asyncio.run(run_metrics(app))
+        st.sidebar.write(stats)

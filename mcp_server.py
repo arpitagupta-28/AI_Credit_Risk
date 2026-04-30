@@ -1,5 +1,6 @@
 from mcp.server.fastmcp import FastMCP
 import pandas as pd
+import numpy as np
 
 mcp = FastMCP("credit_risk_assessment")
 
@@ -19,7 +20,7 @@ def _get_latest_user(user_id: int):
     if error:
         return None, error
     
-    latest = user_df.iloc[-1]
+    latest = user_df.iloc[-1].replace({np.nan: None}).to_dict()
     return latest, None
 
 @mcp.tool()
